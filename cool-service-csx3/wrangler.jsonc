@@ -1,0 +1,58 @@
+/**
+ * For more details on how to configure Wrangler, refer to:
+ * https://developers.cloudflare.com/workers/wrangler/configuration/
+ */
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sentinel-swarm",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-06-01",
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "SimplePromptAgent"
+      ]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": [
+        "WatcherAgent"
+      ]
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "AGENT",
+        "class_name": "SimplePromptAgent"
+      },
+      {
+        "name": "WATCHER",
+        "class_name": "WatcherAgent"
+      }
+    ]
+  },
+  "kv_namespaces": [
+    {
+      "binding": "SWARM_KV",
+      "id": "fab5396f0056493fa23d44b99f51b36d"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  },
+  "vars": {
+    "AI_PROVIDER": "anthropic",
+    "MODEL_ID": "claude-sonnet-4-20250514"
+  },
+  "services": [
+    {
+      "binding": "MCP_SERVICE",
+      "service": "mcp"
+    }
+  ],
+  "compatibility_flags": [
+    "nodejs_compat"
+  ]
+}

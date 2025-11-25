@@ -1,0 +1,32 @@
+# Cloudflare Workers configuration for Sentinel Swarm
+# Based on NullShot Agent Framework
+
+name = "sentinel-swarm"
+main = "src/index.ts"
+compatibility_date = "2024-12-19"
+node_compat = true
+
+# Environment variables (non-secret)
+[vars]
+ENVIRONMENT = "development"
+
+# Durable Objects configuration
+[[durable_objects.bindings]]
+name = "MASTER_SENTINEL"
+class_name = "MasterSentinelAgent"
+script_name = "sentinel-swarm"
+
+# KV Namespace for storing user configs and swarm state
+[[kv_namespaces]]
+binding = "SWARM_KV"
+id = "YOUR_KV_NAMESPACE_ID_HERE"
+preview_id = "YOUR_PREVIEW_KV_NAMESPACE_ID_HERE"
+
+# Cron trigger for scheduled tasks (Watcher agent will use this)
+[triggers]
+crons = ["* * * * *"]  # Every minute
+
+# Migrations for Durable Objects
+[[migrations]]
+tag = "v1"
+new_classes = ["MasterSentinelAgent"]
