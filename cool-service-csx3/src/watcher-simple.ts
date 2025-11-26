@@ -15,10 +15,12 @@ import type {
 import {
   calculateHealthFactor,
 } from '../shared/utils';
+import { TheGraphClient } from './thegraph-client';
 
 interface WatcherEnv {
   WATCHER: DurableObjectNamespace;
   SWARM_KV: KVNamespace;
+  GRAPH_API_KEY?: string;
 }
 
 interface MonitoringState {
@@ -66,7 +68,13 @@ export class WatcherAgent extends DurableObject<WatcherEnv> {
     await this.ctx.storage.put('state', this.state);
     await this.startMonitoring();
 
+    // Set up Cloudflare Alarm for autonomous operation
+    // This ensures Watcher runs even when app is closed
+    const nextAlarm = Date.now() + this.state.updateInterval;
+    await this.ctx.storage.setAlarm(nextAlarm);
+
     console.log(`[Watcher] Initialized for swarm ${config.swarmId}`);
+    console.log(`[Watcher] Alarm set for: ${new Date(nextAlarm).toISOString()}`);
   }
 
   /**
@@ -102,71 +110,84 @@ export class WatcherAgent extends DurableObject<WatcherEnv> {
   }
 
   /**
-   * Scan positions - Using mock data for MVP
+   * Scan positions - Fetch REAL positions from TheGraph
    */
   private async scanPositions(): Promise<void> {
     console.log(`[Watcher] Scanning positions for ${this.state.walletAddress}...`);
 
     try {
-      // For hackathon MVP, create mock positions
-      const mockPositions: LendingPosition[] = [
-        {
-          id: `aave-arbitrum-${this.state.walletAddress}`,
-          userAddress: this.state.walletAddress,
-          protocol: 'aave-v3',
-          chain: 'arbitrum',
-          collateral: {
-            symbol: 'ETH',
-            address: '0x0000000000000000000000000000000000000000',
-            amount: '250000000000000000000', // 250 ETH in wei
-            amountUsd: 500000, // $500k
-            price: 2000,
-          },
-          debt: {
-            symbol: 'USDC',
-            address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831',
-            amount: '300000000000', // 300k USDC (6 decimals)
-            amountUsd: 300000,
-            price: 1,
-          },
-          healthFactor: 1.67, // Good health
-          liquidationPrice: 1440, // ETH price at which liquidation occurs
-          timestamp: Date.now(),
-        },
-        {
-          id: `compound-base-${this.state.walletAddress}`,
-          userAddress: this.state.walletAddress,
-          protocol: 'compound-v3',
-          chain: 'base',
-          collateral: {
-            symbol: 'WETH',
-            address: '0x4200000000000000000000000000000000000006',
-            amount: '50000000000000000000', // 50 WETH
-            amountUsd: 100000,
-            price: 2000,
-          },
-          debt: {
-            symbol: 'USDC',
-            address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
-            amount: '60000000000', // 60k USDC
-            amountUsd: 60000,
-            price: 1,
-          },
-          healthFactor: 1.33, // Moderate risk
-          liquidationPrice: 1600,
-          timestamp: Date.now(),
-        },
-      ];
+      // Use TheGraph to fetch real positions
+      const graphClient = new TheGraphClient(this.env);
+      const realPositions = await graphClient.fetchUserPositions(this.state.walletAddress);
 
-      // Store positions in state
-      this.state.positions = mockPositions;
+      if (realPositions.length === 0) {
+        console.log(`[Watcher] No active positions found for ${this.state.walletAddress}`);
+
+        // FALLBACK: Use mock data for demo if no real positions exist
+        const mockPositions: LendingPosition[] = [
+          {
+            id: `aave-arbitrum-${this.state.walletAddress}`,
+            userAddress: this.state.walletAddress,
+            protocol: 'aave-v3',
+            chain: 'arbitrum',
+            collateral: {
+              symbol: 'ETH',
+              address: '0x0000000000000000000000000000000000000000',
+              amount: '250000000000000000000', // 250 ETH in wei
+              amountUsd: 500000,
+              price: 2000,
+            },
+            debt: {
+              symbol: 'USDC',
+              address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831',
+              amount: '300000000000',
+              amountUsd: 300000,
+              price: 1,
+            },
+            healthFactor: 1.67,
+            liquidationPrice: 1440,
+            timestamp: Date.now(),
+          },
+          {
+            id: `compound-base-${this.state.walletAddress}`,
+            userAddress: this.state.walletAddress,
+            protocol: 'compound-v3',
+            chain: 'base',
+            collateral: {
+              symbol: 'WETH',
+              address: '0x4200000000000000000000000000000000000006',
+              amount: '50000000000000000000',
+              amountUsd: 100000,
+              price: 2000,
+            },
+            debt: {
+              symbol: 'USDC',
+              address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+              amount: '60000000000',
+              amountUsd: 60000,
+              price: 1,
+            },
+            healthFactor: 1.33,
+            liquidationPrice: 1600,
+            timestamp: Date.now(),
+          },
+        ];
+
+        this.state.positions = mockPositions;
+        await this.checkRisksAndAlert(mockPositions);
+        console.log(`[Watcher] Using mock data: ${mockPositions.length} positions`);
+      } else {
+        // Use real positions from TheGraph
+        this.state.positions = realPositions;
+        await this.checkRisksAndAlert(realPositions);
+        console.log(`[Watcher] Real positions fetched: ${realPositions.length} found`);
+      }
+
+      // Store state
       this.state.lastUpdate = Date.now();
       await this.ctx.storage.put('state', this.state);
 
-      // Check for risks and send alerts
-      await this.checkRisksAndAlert(mockPositions);
-
-      console.log(`[Watcher] Scan complete: ${mockPositions.length} positions monitored`);
+      console.log(`[Watcher] Scan complete: ${this.state.positions.length} positions monitored`);
     } catch (error) {
       console.error(`[Watcher] Error scanning positions:`, error);
     }
@@ -241,6 +262,33 @@ export class WatcherAgent extends DurableObject<WatcherEnv> {
       }
     }
     return this.state;
+  }
+
+  /**
+   * Cloudflare Alarm Handler - Runs autonomously even when app is closed
+   * This is called by Cloudflare at scheduled intervals
+   */
+  async alarm(): Promise<void> {
+    console.log(`[Watcher] Alarm triggered at ${new Date().toISOString()}`);
+
+    // Load state from storage
+    const stored = await this.ctx.storage.get<MonitoringState>('state');
+    if (stored) {
+      this.state = stored;
+    }
+
+    // Only run if monitoring is active
+    if (this.state.isMonitoring) {
+      // Scan positions
+      await this.scanPositions();
+
+      // Schedule next alarm
+      const nextAlarm = Date.now() + this.state.updateInterval;
+      await this.ctx.storage.setAlarm(nextAlarm);
+      console.log(`[Watcher] Next alarm scheduled for: ${new Date(nextAlarm).toISOString()}`);
+    } else {
+      console.log(`[Watcher] Monitoring is disabled, alarm not rescheduled`);
+    }
   }
 
   /**

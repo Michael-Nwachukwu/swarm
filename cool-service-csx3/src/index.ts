@@ -25,12 +25,20 @@ import { createLog, isValidAddress } from '../shared/utils';
 
 // Import specialized agents
 export { WatcherAgent } from './watcher-simple';
+export { PriceOracleAgent } from './price-oracle';
+export { RiskScoringAgent } from './risk-scoring';
+export { ExecutionAgent } from './execution-agent';
+export { NotificationAgent } from './notification-agent';
 
 // Cloudflare Workers environment
 interface Env {
   // Durable Object bindings
   AGENT: DurableObjectNamespace;
   WATCHER: DurableObjectNamespace;
+  PRICE_ORACLE: DurableObjectNamespace;
+  RISK_SCORING: DurableObjectNamespace;
+  EXECUTION: DurableObjectNamespace;
+  NOTIFICATION: DurableObjectNamespace;
 
   // KV Storage for swarm state
   SWARM_KV: KVNamespace;
@@ -428,6 +436,317 @@ app.post('/api/watcher/stop', async (c) => {
     return c.json(result);
   } catch (error) {
     console.error('Error stopping watcher:', error);
+    return c.json({ error: (error as Error).message }, 500);
+  }
+});
+
+// ============================================
+// PRICE ORACLE ENDPOINTS
+// ============================================
+
+/**
+ * Get price for an asset
+ * GET /api/price?asset=ETH&chain=arbitrum
+ */
+app.get('/api/price', async (c) => {
+  try {
+    const asset = c.req.query('asset');
+    const chain = c.req.query('chain');
+
+    if (!asset || !chain) {
+      return c.json({ error: 'Missing asset or chain parameter' }, 400);
+    }
+
+    // Get Price Oracle Durable Object (singleton)
+    const oracleId = c.env.PRICE_ORACLE.idFromName('global-price-oracle');
+    const oracleStub = c.env.PRICE_ORACLE.get(oracleId);
+
+    // Forward request
+    const response = await oracleStub.fetch(`http://internal/price?asset=${asset}&chain=${chain}`);
+    const priceData = await response.json() as Record<string, unknown>;
+
+    return c.json(priceData);
+  } catch (error) {
+    console.error('Error fetching price:', error);
+    return c.json({ error: (error as Error).message }, 500);
+  }
+});
+
+/**
+ * Get prices for multiple assets in batch
+ * POST /api/price/batch
+ * Body: { requests: [{ asset: 'ETH', chain: 'arbitrum' }, ...] }
+ */
+app.post('/api/price/batch', async (c) => {
+  try {
+    const body = await c.req.json();
+
+    if (!body.requests || !Array.isArray(body.requests)) {
+      return c.json({ error: 'Invalid request format. Expected { requests: [...] }' }, 400);
+    }
+
+    // Get Price Oracle Durable Object (singleton)
+    const oracleId = c.env.PRICE_ORACLE.idFromName('global-price-oracle');
+    const oracleStub = c.env.PRICE_ORACLE.get(oracleId);
+
+    // Forward batch request
+    const response = await oracleStub.fetch('http://internal/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const result = await response.json() as Record<string, unknown>;
+
+    return c.json(result);
+  } catch (error) {
+    console.error('Error fetching batch prices:', error);
+    return c.json({ error: (error as Error).message }, 500);
+  }
+});
+
+// ============================================
+// RISK SCORING ENDPOINTS
+// ============================================
+
+/**
+ * Analyze risk for a single position
+ * POST /api/risk/analyze
+ * Body: { position: LendingPosition, timeHorizon?: number }
+ */
+app.post('/api/risk/analyze', async (c) => {
+  try {
+    const body = await c.req.json();
+
+    if (!body.position) {
+      return c.json({ error: 'Missing position data' }, 400);
+    }
+
+    // Get Risk Scoring Durable Object (singleton)
+    const riskId = c.env.RISK_SCORING.idFromName('global-risk-scoring');
+    const riskStub = c.env.RISK_SCORING.get(riskId);
+
+    // Forward request
+    const response = await riskStub.fetch('http://internal/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const result = await response.json() as Record<string, unknown>;
+
+    return c.json(result);
+  } catch (error) {
+    console.error('Error analyzing risk:', error);
+    return c.json({ error: (error as Error).message }, 500);
+  }
+});
+
+/**
+ * Analyze risk for multiple positions in batch
+ * POST /api/risk/batch
+ * Body: { positions: LendingPosition[], timeHorizon?: number }
+ */
+app.post('/api/risk/batch', async (c) => {
+  try {
+    const body = await c.req.json();
+
+    if (!body.positions || !Array.isArray(body.positions)) {
+      return c.json({ error: 'Invalid request format. Expected { positions: [...] }' }, 400);
+    }
+
+    // Get Risk Scoring Durable Object (singleton)
+    const riskId = c.env.RISK_SCORING.idFromName('global-risk-scoring');
+    const riskStub = c.env.RISK_SCORING.get(riskId);
+
+    // Forward batch request
+    const response = await riskStub.fetch('http://internal/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const result = await response.json() as Record<string, unknown>;
+
+    return c.json(result);
+  } catch (error) {
+    console.error('Error analyzing batch risks:', error);
+    return c.json({ error: (error as Error).message }, 500);
+  }
+});
+
+// ============================================
+// EXECUTION AGENT ENDPOINTS
+// ============================================
+
+/**
+ * Execute hedge for a position
+ * POST /api/execute/hedge
+ * Body: { position, hedgeAmount, urgency, sessionKey, swarmId }
+ */
+app.post('/api/execute/hedge', async (c) => {
+  try {
+    const body = await c.req.json();
+
+    if (!body.position || !body.hedgeAmount || !body.sessionKey || !body.swarmId) {
+      return c.json({ error: 'Missing required fields' }, 400);
+    }
+
+    // Get Execution Agent (singleton)
+    const executionId = c.env.EXECUTION.idFromName('global-execution');
+    const executionStub = c.env.EXECUTION.get(executionId);
+
+    // Forward request
+    const response = await executionStub.fetch('http://internal/execute', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const result = await response.json() as Record<string, unknown>;
+
+    // Log execution to swarm activity
+    const log = createLog('execution-agent',
+      result.success
+        ? `Hedge executed: $${body.hedgeAmount} on ${result.chain}`
+        : `Hedge failed: ${result.error}`,
+      result.success ? 'success' : 'error',
+      result
+    );
+    await addActivityLog(c.env, body.swarmId, log);
+
+    return c.json(result);
+  } catch (error) {
+    console.error('Error executing hedge:', error);
+    return c.json({ error: (error as Error).message }, 500);
+  }
+});
+
+/**
+ * Get execution history for a swarm
+ * GET /api/execute/history?swarmId=...
+ */
+app.get('/api/execute/history', async (c) => {
+  try {
+    const swarmId = c.req.query('swarmId');
+
+    if (!swarmId) {
+      return c.json({ error: 'Missing swarmId parameter' }, 400);
+    }
+
+    // Get Execution Agent
+    const executionId = c.env.EXECUTION.idFromName('global-execution');
+    const executionStub = c.env.EXECUTION.get(executionId);
+
+    // Forward request
+    const response = await executionStub.fetch(`http://internal/history?swarmId=${swarmId}`);
+    const result = await response.json() as Record<string, unknown>;
+
+    return c.json(result);
+  } catch (error) {
+    console.error('Error fetching execution history:', error);
+    return c.json({ error: (error as Error).message }, 500);
+  }
+});
+
+// ============================================
+// NOTIFICATION AGENT ENDPOINTS
+// ============================================
+
+/**
+ * Send notification to user
+ * POST /api/notify/send
+ * Body: { swarmId, type, urgency, title, message, data?, channels? }
+ */
+app.post('/api/notify/send', async (c) => {
+  try {
+    const body = await c.req.json();
+
+    if (!body.swarmId || !body.type || !body.urgency || !body.title || !body.message) {
+      return c.json({ error: 'Missing required fields' }, 400);
+    }
+
+    // Get Notification Agent (singleton)
+    const notificationId = c.env.NOTIFICATION.idFromName('global-notification');
+    const notificationStub = c.env.NOTIFICATION.get(notificationId);
+
+    // Forward request
+    const response = await notificationStub.fetch('http://internal/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const result = await response.json() as Record<string, unknown>;
+
+    // Log notification to swarm activity
+    const log = createLog('notification-agent',
+      `Notification sent: ${body.title}`,
+      'success',
+      { type: body.type, urgency: body.urgency }
+    );
+    await addActivityLog(c.env, body.swarmId, log);
+
+    return c.json(result);
+  } catch (error) {
+    console.error('Error sending notification:', error);
+    return c.json({ error: (error as Error).message }, 500);
+  }
+});
+
+/**
+ * Get notification history for a swarm
+ * GET /api/notify/history?swarmId=...&limit=50
+ */
+app.get('/api/notify/history', async (c) => {
+  try {
+    const swarmId = c.req.query('swarmId');
+    const limit = c.req.query('limit') || '50';
+
+    if (!swarmId) {
+      return c.json({ error: 'Missing swarmId parameter' }, 400);
+    }
+
+    // Get Notification Agent (singleton)
+    const notificationId = c.env.NOTIFICATION.idFromName('global-notification');
+    const notificationStub = c.env.NOTIFICATION.get(notificationId);
+
+    // Forward request
+    const response = await notificationStub.fetch(
+      `http://internal/history?swarmId=${swarmId}&limit=${limit}`
+    );
+    const result = await response.json() as Record<string, unknown>;
+
+    return c.json(result);
+  } catch (error) {
+    console.error('Error fetching notification history:', error);
+    return c.json({ error: (error as Error).message }, 500);
+  }
+});
+
+/**
+ * Send batch notifications (for daily summary)
+ * POST /api/notify/batch
+ * Body: { swarmId, notifications[] }
+ */
+app.post('/api/notify/batch', async (c) => {
+  try {
+    const body = await c.req.json();
+
+    if (!body.swarmId || !body.notifications || !Array.isArray(body.notifications)) {
+      return c.json({ error: 'Invalid request format. Expected { swarmId, notifications: [...] }' }, 400);
+    }
+
+    // Get Notification Agent (singleton)
+    const notificationId = c.env.NOTIFICATION.idFromName('global-notification');
+    const notificationStub = c.env.NOTIFICATION.get(notificationId);
+
+    // Forward batch request
+    const response = await notificationStub.fetch('http://internal/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const result = await response.json() as Record<string, unknown>;
+
+    return c.json(result);
+  } catch (error) {
+    console.error('Error sending batch notifications:', error);
     return c.json({ error: (error as Error).message }, 500);
   }
 });

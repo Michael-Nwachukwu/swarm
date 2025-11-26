@@ -19,6 +19,30 @@
       "new_sqlite_classes": [
         "WatcherAgent"
       ]
+    },
+    {
+      "tag": "v3",
+      "new_sqlite_classes": [
+        "PriceOracleAgent"
+      ]
+    },
+    {
+      "tag": "v4",
+      "new_sqlite_classes": [
+        "RiskScoringAgent"
+      ]
+    },
+    {
+      "tag": "v5",
+      "new_sqlite_classes": [
+        "ExecutionAgent"
+      ]
+    },
+    {
+      "tag": "v6",
+      "new_sqlite_classes": [
+        "NotificationAgent"
+      ]
     }
   ],
   "durable_objects": {
@@ -30,6 +54,22 @@
       {
         "name": "WATCHER",
         "class_name": "WatcherAgent"
+      },
+      {
+        "name": "PRICE_ORACLE",
+        "class_name": "PriceOracleAgent"
+      },
+      {
+        "name": "RISK_SCORING",
+        "class_name": "RiskScoringAgent"
+      },
+      {
+        "name": "EXECUTION",
+        "class_name": "ExecutionAgent"
+      },
+      {
+        "name": "NOTIFICATION",
+        "class_name": "NotificationAgent"
       }
     ]
   },
