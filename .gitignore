@@ -58,3 +58,7 @@ pnpm-debug.log*
 
 # Local development
 .local/
+
+CURRENT_STATUS.md
+NULLSHOT_SETUP.md
+PROJECT_STATUS.md

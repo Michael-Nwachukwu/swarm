@@ -86,7 +86,8 @@ export type Chain =
   | 'optimism'
   | 'polygon'
   | 'avalanche'
-  | 'bsc';
+  | 'bsc'
+  | 'sepolia'; // Testnet
 
 export const CHAIN_IDS: Record<Chain, number> = {
   ethereum: 1,
@@ -96,6 +97,7 @@ export const CHAIN_IDS: Record<Chain, number> = {
   polygon: 137,
   avalanche: 43114,
   bsc: 56,
+  sepolia: 11155111, // Ethereum Sepolia Testnet
 };
 
 // ============================================

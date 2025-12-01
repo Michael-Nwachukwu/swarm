@@ -282,6 +282,40 @@ app.post('/api/swarm/deactivate', async (c) => {
 });
 
 /**
+ * Get lending positions from TheGraph
+ * GET /api/positions?walletAddress=0x...
+ */
+app.get('/api/positions', async (c) => {
+  try {
+    const walletAddress = c.req.query('walletAddress')?.toLowerCase();
+
+    if (!walletAddress || !isValidAddress(walletAddress)) {
+      return c.json({ error: 'Invalid walletAddress parameter' }, 400);
+    }
+
+    // Import TheGraph client
+    const { TheGraphClient } = await import('./thegraph-client');
+    const graphClient = new TheGraphClient(c.env);
+
+    // Fetch positions (includes testnets by default)
+    const positions = await graphClient.fetchUserPositions(walletAddress, true);
+
+    return c.json({
+      walletAddress,
+      positions,
+      count: positions.length,
+      timestamp: Date.now()
+    });
+  } catch (error) {
+    console.error('Error fetching positions:', error);
+    return c.json({
+      error: (error as Error).message,
+      positions: [] // Return empty array as fallback
+    }, 500);
+  }
+});
+
+/**
  * Get swarm activity logs
  * GET /api/swarm/logs?swarmId=...
  */
